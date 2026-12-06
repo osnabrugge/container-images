@@ -72,8 +72,13 @@ jobs:
           echo "release=${release}" >> "${GITHUB_OUTPUT}"
           echo "patched=${patched}" >> "${GITHUB_OUTPUT}"
           if result="$(gh api "repos/${REPO}/releases/tags/${release}" 2>&1)"; then
-            echo "build=false" >> "${GITHUB_OUTPUT}"
-            echo "${release} already published"
+            if [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" ]]; then
+              echo "build=true" >> "${GITHUB_OUTPUT}"
+              echo "Rebuilding ${release} by manual request"
+            else
+              echo "build=false" >> "${GITHUB_OUTPUT}"
+              echo "${release} already published"
+            fi
           elif [[ "${result}" == *"(HTTP 404)"* ]]; then
             echo "build=true" >> "${GITHUB_OUTPUT}"
           else
@@ -129,6 +134,11 @@ jobs:
         with:
           node-version: "26"
 
+      - name: Match the package version to the upstream tag
+        env:
+          VERSION: ${{ needs.resolve.outputs.version }}
+        run: pnpm version "${VERSION#v}" --no-git-tag-version --no-git-checks --allow-same-version
+
       - name: Install
         run: pnpm install --frozen-lockfile --allow-build='!edgedriver' --allow-build='!geckodriver' --allow-build='!esbuild'
 
@@ -138,8 +148,41 @@ jobs:
       - name: Package Chrome, Edge and Firefox
         run: pnpm zip:chrome && pnpm zip:edge && pnpm zip:firefox
 
-      - name: Verify capture and packaged manifest contracts
-        run: pnpm exec vitest run tests/popup.test.ts tests/capture-transport.test.ts tests/manifest.test.ts
+      - name: Verify capture and release archive contracts
+        env:
+          VERSION: ${{ needs.resolve.outputs.version }}
+        run: |
+          pnpm exec vitest run tests/popup.test.ts tests/capture-transport.test.ts tests/manifest.test.ts
+          python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          from zipfile import ZipFile
+
+          version = os.environ["VERSION"].removeprefix("v")
+          package = json.loads(Path("package.json").read_text())
+          if package["version"] != version:
+              raise SystemExit("Extension package version does not match the upstream tag")
+          targets = ("chrome", "edge", "firefox", "sources")
+          archives = {
+              Path(".output") / f'{package["name"]}-{version}-{target}.zip'
+              for target in targets
+          }
+          if set(Path(".output").glob("*.zip")) != archives:
+              raise SystemExit("Expected four version-matched release archives")
+          license_bytes = Path("../LICENSE").read_bytes()
+          for archive in sorted(archives):
+              source = archive.name.endswith("-sources.zip")
+              with ZipFile(archive) as contents:
+                  if contents.testzip() is not None:
+                      raise SystemExit(f"Corrupt archive: {archive}")
+                  metadata = json.loads(contents.read("package.json" if source else "manifest.json"))
+                  if metadata["version"] != version:
+                      raise SystemExit(f"Version mismatch in {archive}")
+                  if contents.read("public/LICENSE" if source else "LICENSE") != license_bytes:
+                      raise SystemExit(f"Redistribution license mismatch in {archive}")
+              print(f"{archive}: version {version}")
+          PY
 
       - name: Publish release
         env:
@@ -158,7 +201,8 @@ jobs:
           fi
           ls -la "${zips[@]}"
           cat > notes.md <<EOF
-          Built from [xiao-villamor/PrintStash@${VERSION}](https://github.com/xiao-villamor/PrintStash/tree/${VERSION}/browser-extension), the version home-ops deploys.
+          Built from [xiao-villamor/PrintStash@${VERSION}](https://github.com/xiao-villamor/PrintStash/tree/${VERSION}/browser-extension).
+          Extension package, generated manifests and archive names use \`${VERSION#v}\`.
 
           **Edge / Chrome:** extract the \`-edge\` or \`-chrome\` zip, open \`edge://extensions\` (or \`chrome://extensions\`), turn on Developer mode, choose **Load unpacked** and select the extracted folder. To upgrade, replace the folder contents and click **Reload**.
 
@@ -167,15 +211,26 @@ jobs:
           if [[ "${PATCHED}" == "true" ]]; then
             cat >> notes.md <<'EOF'
 
-          **HomeOps capture fix 1 (AI-assisted):** extension package 0.14.1 keeps
-          metadata deadlines at 10 seconds, but allows up to five minutes per file
+          **HomeOps capture fix 1 (AI-assisted):** the extension keeps metadata
+          deadlines at 10 seconds, but allows up to five minutes per file
           upload. Cancellation, pairing and cleanup protections remain enabled.
           This is a downstream build of server tag v0.15.1, not a new upstream
           server release. The source archive includes the modified extension;
           the complete patch and regression tests are in this repository.
           EOF
           fi
-          gh release create "${RELEASE}" "${zips[@]}" \
-            --repo "${REPO}" \
-            --title "PrintStash browser extension ${VERSION}" \
-            --notes-file notes.md
+          if result="$(gh api "repos/${REPO}/releases/tags/${RELEASE}" 2>&1)"; then
+            gh release upload "${RELEASE}" "${zips[@]}" --clobber --repo "${REPO}"
+            gh release edit "${RELEASE}" \
+              --repo "${REPO}" \
+              --title "PrintStash browser extension ${VERSION}" \
+              --notes-file notes.md
+          elif [[ "${result}" == *"(HTTP 404)"* ]]; then
+            gh release create "${RELEASE}" "${zips[@]}" \
+              --repo "${REPO}" \
+              --title "PrintStash browser extension ${VERSION}" \
+              --notes-file notes.md
+          else
+            printf '%s\n' "${result}" >&2
+            exit 1
+          fi
