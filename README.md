@@ -28,7 +28,7 @@ it belongs here.
 apps/
   <app>/
     Dockerfile      # the build
-    metadata.json   # published version — bump this to cut a release
+    metadata.json   # upstream info and, for most apps, published version
 ```
 
 ## Images
@@ -84,12 +84,15 @@ rebuild everything.
 
 Each image is tagged twice:
 
-- `ghcr.io/osnabrugge/<app>:<version>` — from `metadata.json`
+- `ghcr.io/osnabrugge/<app>:<version>` — from `metadata.json`, except for
+  `printer-mcp`, which uses `PRINTER_MCP_VERSION` from its Dockerfile
 - `ghcr.io/osnabrugge/<app>:latest`
 
-**Bumping `metadata.json` is what cuts a release.** Renovate updates the pinned
-upstream ref inside the Dockerfile; deciding that a given build is worth
-publishing under a new version number stays a human decision.
+For most apps, **bumping `metadata.json` is what cuts a release**. Renovate
+updates the pinned upstream ref inside the Dockerfile; choosing a new version
+number remains a human decision. For `printer-mcp`, Renovate updates the exact
+npm version in the Dockerfile, and the workflow uses that version both for the
+build argument and the published tag.
 
 ## Adding an app
 
