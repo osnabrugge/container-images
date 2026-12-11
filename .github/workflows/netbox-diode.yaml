@@ -15,7 +15,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  NETBOX_IMAGE: ghcr.io/netbox-community/netbox:v4.7.7@sha256:2a402dc8cbe692b89eb778cfaf183cea349e222e5a96c3fbe809c2ef75e9aca7
+  NETBOX_IMAGE: ghcr.io/netbox-community/netbox:v4.7.7@sha256:7d19f1abc91d3819b110b387a6610614274d90bfa106ef33c9f30ec46e52bb43
 
 jobs:
   build:
