@@ -58,9 +58,17 @@ jobs:
             echo "::error::Unexpected PrintStash version '${version}'"
             exit 1
           fi
-          if [[ -z "${INPUT_VERSION}" && "${frontend_version%%@*}" != "${version}" ]]; then
-            echo "::error::Frontend and API upstream versions differ"
-            exit 1
+          if [[ -z "${INPUT_VERSION}" ]]; then
+            frontend_version="${frontend_version%%@*}"
+            if [[ ! "${frontend_version}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "::error::Unexpected PrintStash frontend version '${frontend_version}'"
+              exit 1
+            fi
+            if [[ "${frontend_version}" != "${version}" ]]; then
+              echo "::warning::Frontend ${frontend_version} and API ${version} upstream versions differ; skipping extension build"
+              echo "build=false" >> "${GITHUB_OUTPUT}"
+              exit 0
+            fi
           fi
           echo "version=${version}" >> "${GITHUB_OUTPUT}"
           release="printstash-extension-${version}"

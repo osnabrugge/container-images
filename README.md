@@ -66,9 +66,9 @@ Chrome, Edge and Firefox zips as the `printstash-extension-<version>` release.
 Before building, it sets the extension package version to that upstream version
 using `pnpm version`; generated manifests, archive names and source metadata
 must all match before publication.
-It recognizes downstream API image revisions, requires the deployed frontend
-and API upstream versions to agree, runs every six hours, and skips versions
-that are already published on scheduled runs and pushes. A manual workflow
+It recognizes downstream API image revisions, runs every six hours, and skips
+building with a warning while the deployed frontend and API upstream versions
+differ. Scheduled runs and pushes also skip versions already published. A manual workflow
 dispatch rebuilds the selected version and uploads to its existing release
 without moving the tag; only matching asset names are replaced. Back up obsolete
 assets and remove them only after verifying the corrected release downloads.
