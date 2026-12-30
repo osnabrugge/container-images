@@ -47,7 +47,7 @@ apps/
 | artifact | upstream | why we build it |
 | -------- | -------- | --------------- |
 | NetBox Diode image | [Reusable definition in the containers fork](https://github.com/osnabrugge/containers/tree/main/apps/netbox-diode) | Publish the pinned plugin-enabled NetBox variant through this repository's GHCR credentials; the recipe and tests remain in the reusable-image fork |
-| PrintStash API capture fixes | [Reusable definition in the containers fork](https://github.com/osnabrugge/containers/tree/main/apps/printstash-api) | Publish the tested, pinned upstream API with private-setgid staging and in-flight capture resolver fixes; the recipe and native tests remain in the reusable-image fork |
+| PrintStash API | [Reusable definition in the containers fork](https://github.com/osnabrugge/containers/tree/main/apps/printstash-api) | Publish a tested API tag only after its matching frontend exists; the recipe and native capture tests remain in the reusable-image fork |
 | SMFC temperature fallback | [Reusable definition in the containers fork](https://github.com/osnabrugge/containers/tree/main/apps/smfc) | Publish the pinned controller with a fresh SMART alternative for HWMON I/O errors; native error handling and emergency fan protection remain unchanged |
 | PrintStash browser extension | [xiao-villamor/PrintStash](https://github.com/xiao-villamor/PrintStash/tree/main/browser-extension) | Version-matched archives for manual installs, including an explicit downstream revision when needed |
 
@@ -59,6 +59,12 @@ the build on merge; a failed compatibility check cannot publish a new image.
 Plugin changes still require a reviewed recipe/lock update and checkout-pin bump.
 The consumer in `home-ops` groups the chart and custom-image updates and checks
 their application versions before accepting the upgrade.
+
+The PrintStash workflow checks the merged recipe hourly. It skips an already
+published recipe, verifies both upstream image references, and pushes the same
+image it tests locally. No image is published if the frontend is missing or
+the capture tests fail. The deployment and browser extension both read the
+published API version from `home-ops`, not the latest upstream release.
 
 `.github/workflows/printstash-extension.yaml` reads the PrintStash tag that
 `home-ops` deploys, builds the extension at that same tag and publishes the

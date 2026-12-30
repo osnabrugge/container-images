@@ -19,7 +19,7 @@ class PrintStashExtensionVersionTests(unittest.TestCase):
         )
 
     def resolve(self, api="0.16.0-homeops.1@sha256:example", frontend="v0.17.1",
-                *, version="", release_exists=False, event="schedule"):
+                *, pin=None, version="", release_exists=False, event="schedule"):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory)
             manifest = path / "manifest.yaml"
@@ -29,11 +29,23 @@ class PrintStashExtensionVersionTests(unittest.TestCase):
                     "frontend": {"image": {"tag": frontend}},
                 }}}}},
             }))
+            kustomization = path / "ks.yaml"
+            kustomization.write_text(json.dumps({
+                "metadata": {"name": "printstash"},
+                "spec": {"postBuild": {"substitute": {"PRINTSTASH_API_RELEASE": pin}}},
+            }))
             if version:
                 manifest.unlink()
+                kustomization.unlink()
             output = path / "output"
             output.touch()
-            (path / "curl").write_text('#!/bin/sh\ncat "$TEST_MANIFEST"\n')
+            (path / "curl").write_text(
+                '#!/bin/sh\n'
+                'case "$2" in\n'
+                '  */ks.yaml) cat "$TEST_KUSTOMIZATION";;\n'
+                '  *) cat "$TEST_MANIFEST";;\n'
+                'esac\n'
+            )
             (path / "gh").write_text(
                 '#!/bin/sh\n'
                 'if [ "$TEST_RELEASE_EXISTS" = 1 ]; then\n'
@@ -50,9 +62,11 @@ class PrintStashExtensionVersionTests(unittest.TestCase):
                 env=os.environ | {
                     "PATH": str(path) + os.pathsep + os.environ["PATH"],
                     "TEST_MANIFEST": str(manifest),
+                    "TEST_KUSTOMIZATION": str(kustomization),
                     "TEST_RELEASE_EXISTS": "1" if release_exists else "0",
                     "INPUT_VERSION": version,
                     "HELMRELEASE_URL": "https://example.invalid/manifest.yaml",
+                    "KUSTOMIZATION_URL": "https://example.invalid/ks.yaml",
                     "GITHUB_OUTPUT": str(output),
                     "GITHUB_EVENT_NAME": event,
                     "REPO": "example/images",
@@ -77,6 +91,18 @@ class PrintStashExtensionVersionTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(output["build"], "false")
         self.assertIn("already published", result.stdout)
+
+    def test_shared_pin_overrides_old_helmrelease_tags(self):
+        result, output = self.resolve(pin="0.18.0-homeops.1@sha256:" + "a" * 64)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(output["version"], "v0.18.0")
+        self.assertNotIn("::warning::", result.stdout)
+
+    def test_bad_shared_pin_does_not_fall_back_to_old_helmrelease(self):
+        result, output = self.resolve(pin="0.18.0-homeops.1@sha256:bad")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Invalid PRINTSTASH_API_RELEASE", result.stdout)
+        self.assertNotEqual(output.get("build"), "true")
 
     def test_invalid_deployed_tags_still_fail(self):
         for tags in ({"api": "latest"}, {"frontend": "latest"}):
